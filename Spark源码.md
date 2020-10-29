@@ -320,3 +320,56 @@ maybeSpill:
 7、更新元素记录器。即每个分区对应的元素数量
 
 8、刷新writer
+
+### 4.5 partitionedIterator
+```
+/**
+   /**
+   * Return an iterator over all the data written to this object, grouped by partition and
+   * aggregated by the requested aggregator. For each partition we then have an iterator over its
+   * contents, and these are expected to be accessed in order (you can't "skip ahead" to one
+   * partition without reading the previous one). Guaranteed to return a key-value pair for each
+   * partition, in order of partition ID.
+   *
+   * For now, we just merge all the spilled files in once pass, but this can be modified to
+   * support hierarchical merging.
+   * Exposed for testing.
+   */
+  def partitionedIterator: Iterator[(Int, Iterator[Product2[K, C]])] = {
+    val usingMap = aggregator.isDefined
+    /** 1、根据aggregator.isDefined来获取容器类型 */
+    val collection: WritablePartitionedPairCollection[K, C] = if (usingMap) map else buffer
+    /** 2、判断溢出文件描述对象容器是否为空 */
+    if (spills.isEmpty) {
+      /** 2.1 如果唯恐 */
+      // Special case: if we have only in-memory data, we don't need to merge streams, and perhaps
+      // we don't even need to sort by anything other than partition ID
+      if (ordering.isEmpty) {
+        /** 仅仅根据分区ID排序 */
+        // The user hasn't requested sorted keys, so only sort by partition ID, not key
+        groupByPartition(destructiveIterator(collection.partitionedDestructiveSortedIterator(None)))
+      } else {
+        /** 根据分区ID和key排序 */
+        // We do need to sort by both partition ID and key
+        groupByPartition(destructiveIterator(
+          collection.partitionedDestructiveSortedIterator(Some(keyComparator))))
+      }
+    } else {
+      /** 2.2 合并spills文件碎片 */
+      // Merge spilled and in-memory data
+      merge(spills, destructiveIterator(
+        collection.partitionedDestructiveSortedIterator(comparator)))
+    }
+  }
+```
+
+***
+
+基本流程：<br>
+1、根据aggregator.isDefined判断容器类型并获取内存容器对项<br>
+2、判断spills是否为空<br>
+3、如果为空：<br>
+4、如果不为空，执行merge操作。<br>
+
+
+
