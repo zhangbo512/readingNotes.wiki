@@ -1,6 +1,26 @@
 # Java class文件结构
-[class 文件结构](https://www.jianshu.com/p/68520593b999)
-[class 文件结构2](https://blog.csdn.net/wowwilliam0/article/details/81383676)
+* [class 文件结构](https://www.jianshu.com/p/68520593b999)
+* [class 文件结构2](https://blog.csdn.net/wowwilliam0/article/details/81383676)
+
+|  类型  | 名称 |  数量 |
+|  ----  | ----  | ----|
+| u4  |magic | 1|
+| u2  | minor_version | 1|
+| u2  | major_version | 1|
+| u2  | constant_pool_count | 1|
+| cp_info | constant_pool | constant_pool_count - 1|
+| u2  | access_flags | 1|
+| u2  | this_class | 1|
+| u2  | super_class | 1|
+| u2  | interfaces_count | 1|
+| u2  | interfaces | interfaces_count |
+| u2  | fields_count | 1|
+| field_info  | fields | fields_count |
+| u2  | methods_count | 1|
+| method_info  | methods | methods_count |
+| u2  | attributes_count | 1|
+| attribute_info  | attributes | attributes_count |
+
 
 
 # 你知道怎么用javap -C 嘛？
@@ -59,3 +79,10 @@ public class Main {
        6: return
 }
 ````
+
+
+# 类加载机制
+* 装载
+  1、类文件加载：ClassLoader
+  
+   
