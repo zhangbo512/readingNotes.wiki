@@ -1,0 +1,61 @@
+# Java class文件结构
+[class 文件结构](https://www.jianshu.com/p/68520593b999)
+[class 文件结构2](https://blog.csdn.net/wowwilliam0/article/details/81383676)
+
+
+# 你知道怎么用javap -C 嘛？
+[javap](https://blog.csdn.net/junsure2012/article/details/7099222)
+
+````
+public class Main {
+     public static void main(String[] args) {
+          int a = 3;
+          int b =4;
+          int c =3;
+     }
+}
+
+javac Main.java
+
+hexdump -C Main.class
+
+00000000  ca fe ba be 00 00 00 34  00 0f 0a 00 03 00 0c 07  |.......4........|
+00000010  00 0d 07 00 0e 01 00 06  3c 69 6e 69 74 3e 01 00  |........<init>..|
+00000020  03 28 29 56 01 00 04 43  6f 64 65 01 00 0f 4c 69  |.()V...Code...Li|
+00000030  6e 65 4e 75 6d 62 65 72  54 61 62 6c 65 01 00 04  |neNumberTable...|
+00000040  6d 61 69 6e 01 00 16 28  5b 4c 6a 61 76 61 2f 6c  |main...([Ljava/l|
+00000050  61 6e 67 2f 53 74 72 69  6e 67 3b 29 56 01 00 0a  |ang/String;)V...|
+00000060  53 6f 75 72 63 65 46 69  6c 65 01 00 09 4d 61 69  |SourceFile...Mai|
+00000070  6e 2e 6a 61 76 61 0c 00  04 00 05 01 00 04 4d 61  |n.java........Ma|
+00000080  69 6e 01 00 10 6a 61 76  61 2f 6c 61 6e 67 2f 4f  |in...java/lang/O|
+00000090  62 6a 65 63 74 00 21 00  02 00 03 00 00 00 00 00  |bject.!.........|
+000000a0  02 00 01 00 04 00 05 00  01 00 06 00 00 00 1d 00  |................|
+000000b0  01 00 01 00 00 00 05 2a  b7 00 01 b1 00 00 00 01  |.......*........|
+000000c0  00 07 00 00 00 06 00 01  00 00 00 01 00 09 00 08  |................|
+000000d0  00 09 00 01 00 06 00 00  00 2b 00 01 00 04 00 00  |.........+......|
+000000e0  00 07 06 3c 07 3d 06 3e  b1 00 00 00 01 00 07 00  |...<.=.>........|
+000000f0  00 00 12 00 04 00 00 00  03 00 02 00 04 00 04 00  |................|
+00000100  05 00 06 00 06 00 01 00  0a 00 00 00 02 00 0b     |...............|
+0000010f
+
+javap -C Main.clss
+
+Compiled from "Main.java"
+public class Main {
+  public Main();
+    Code:
+       0: aload_0
+       1: invokespecial #1                  // Method java/lang/Object."<init>":()V
+       4: return
+
+  public static void main(java.lang.String[]);
+    Code:
+       0: iconst_3
+       1: istore_1
+       2: iconst_4
+       3: istore_2
+       4: iconst_3
+       5: istore_3
+       6: return
+}
+````
