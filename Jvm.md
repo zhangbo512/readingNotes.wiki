@@ -82,7 +82,19 @@ public class Main {
 
 
 # 类加载机制
+[类加载机制](https://www.cnblogs.com/ysocean/p/11427536.html)
 * 装载
   1、类文件加载：ClassLoader
+* 验证
+   
+* 准备
+  
+* 解析
+  1. 将常量池中的符号引用替换为直接引用的过程
+* 初始化
+
+# 内存模型
+* 线程共享
+* 线程安全
   
    
