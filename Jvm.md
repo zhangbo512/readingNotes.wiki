@@ -94,7 +94,16 @@ public class Main {
 * 初始化
 
 # 内存模型
-* 线程共享
-* 线程安全
+* 线程共享:方法区、堆区
+* 线程安全：程序计数器、虚拟机栈
+
+## 虚拟机栈的进栈出栈详情
+* javac => .Class
+* javap -c .class => .txt
+
+## Person p = new Person()经历了什么？
+
+
+
   
    
