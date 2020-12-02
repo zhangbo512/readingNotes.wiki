@@ -26,9 +26,9 @@ Serializer：序列化器，一个抽象类，在spark中主要有 JavaSerialize
 ## 3、基础类属性
 
 ***
-PartitionedAppendOnlyMap[K, C]:内存容器，当有Aggregator的时候
-PartitionedPairBuffer[K, C]:内存容器，当没有Aggregator的时候
-ArrayBuffer[SpilledFile]:溢出到磁盘的文件描述对象结合，用来做merge
+* PartitionedAppendOnlyMap[K, C]:内存容器，当有Aggregator的时候
+* PartitionedPairBuffer[K, C]:内存容器，当没有Aggregator的时候
+* ArrayBuffer[SpilledFile]:溢出到磁盘的文件描述对象结合，用来做merge
 分区器：
 ```
 private val keyComparator: Comparator[K] = ordering.getOrElse((a: K, b: K) => {
