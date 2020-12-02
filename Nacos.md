@@ -195,5 +195,165 @@ public ClientWorker(final HttpAgent agent, final ConfigFilterChainManager config
         }, 1L, 10L, TimeUnit.MILLISECONDS);
     }
 ```
-初始化两个线程池
-通过一个定时线程池每间隔10毫秒去检查一次configInfo.这个信息很重要，回答了配置信息到底是由客户端主动拉去还是由服务端主动推送。这里也需要考虑在客户端众多的情况下服务端怎样抗住这些不断轮询的拉取请求。
+* 初始化两个线程池
+* 通过一个定时线程池每间隔10毫秒去检查一次configInfo.这个信息很重要，回答了配置信息到底是由客户端主动拉去还是由服务端主动推送。这里也需要考虑在客户端众多的情况下服务端怎样抗住这些不断轮询的拉取请求。
+回到最初的一段代码：configService.getConfig(dataId, group, 5000),一路跟踪下来我们可以在ClIENTWorker里面找到一个方法：getServerConfig
+```
+public String getServerConfig(String dataId, String group, String tenant, long readTimeout)
+        throws NacosException {
+        if (StringUtils.isBlank(group)) {
+            group = Constants.DEFAULT_GROUP;
+        }
+
+        HttpResult result = null;
+        try {
+            List<String> params = null;
+            if (StringUtils.isBlank(tenant)) {
+                params = Arrays.asList("dataId", dataId, "group", group);
+            } else {
+                params = Arrays.asList("dataId", dataId, "group", group, "tenant", tenant);
+            }
+            result = agent.httpGet(Constants.CONFIG_CONTROLLER_PATH, null, params, agent.getEncode(), readTimeout);
+        } catch (IOException e) {
+            String message = String.format(
+                "[%s] [sub-server] get server config exception, dataId=%s, group=%s, tenant=%s", agent.getName(),
+                dataId, group, tenant);
+            LOGGER.error(message, e);
+            throw new NacosException(NacosException.SERVER_ERROR, e.getMessage());
+        }
+
+        switch (result.code) {
+            case HttpURLConnection.HTTP_OK:
+                LocalConfigInfoProcessor.saveSnapshot(agent.getName(), dataId, group, tenant, result.content);
+                return result.content;
+            case HttpURLConnection.HTTP_NOT_FOUND:
+                LocalConfigInfoProcessor.saveSnapshot(agent.getName(), dataId, group, tenant, null);
+                return null;
+            case HttpURLConnection.HTTP_CONFLICT: {
+                LOGGER.error(
+                    "[{}] [sub-server-error] get server config being modified concurrently, dataId={}, group={}, "
+                        + "tenant={}", agent.getName(), dataId, group, tenant);
+                throw new NacosException(NacosException.CONFLICT,
+                    "data being modified, dataId=" + dataId + ",group=" + group + ",tenant=" + tenant);
+            }
+            case HttpURLConnection.HTTP_FORBIDDEN: {
+                LOGGER.error("[{}] [sub-server-error] no right, dataId={}, group={}, tenant={}", agent.getName(), dataId,
+                    group, tenant);
+                throw new NacosException(result.code, result.content);
+            }
+            default: {
+                LOGGER.error("[{}] [sub-server-error]  dataId={}, group={}, tenant={}, code={}", agent.getName(), dataId,
+                    group, tenant, result.code);
+                throw new NacosException(result.code,
+                    "http error, code=" + result.code + ",dataId=" + dataId + ",group=" + group + ",tenant=" + tenant);
+            }
+        }
+    }
+```
+1. 调用HttpAgent的httpGet方法
+1. 对结果的响应码进行判断
+1. 调用 com.alibaba.nacos.client.config.impl.LocalConfigInfoProcessor#saveSnapshot
+1. 将配置文件写到磁盘，路径为： File tmp = new File(LOCAL_SNAPSHOT_PATH, envName + "_nacos");
+这里有一段很不错的利用FileChannel写文件的代码案例，可以参考：
+```
+ /**
+     * write file content
+     *
+     * @param file        file
+     * @param content     content
+     * @param charsetName charsetName
+     * @return whether write ok
+     * @throws IOException IOException
+     */
+    public static Boolean writeFileContent(File file, String content,
+                                           String charsetName) throws IOException {
+        if (!file.exists()) {
+            boolean isCreateOk = file.createNewFile();
+            if (!isCreateOk) {
+                return false;
+            }
+        }
+        FileChannel channel = null;
+        FileLock lock = null;
+        RandomAccessFile raf = null;
+        try {
+            raf = new RandomAccessFile(file, "rw");
+            channel = raf.getChannel();
+            int i = 0;
+            do {
+                try {
+                    lock = channel.tryLock();
+                } catch (Exception e) {
+                    ++i;
+                    if (i > RETRY_COUNT) {
+                        LOGGER.error("write {} fail;retryed time:{}",
+                            file.getName(), i);
+                        throw new IOException("write " + file.getAbsolutePath()
+                            + " conflict");
+                    }
+                    sleep(SLEEP_BASETIME * i);
+                    LOGGER.warn("write {} conflict;retry time:{}", file.getName(),
+                        i);
+                }
+            } while (null == lock);
+
+            ByteBuffer sendBuffer = ByteBuffer.wrap(content
+                .getBytes(charsetName));
+            while (sendBuffer.hasRemaining()) {
+                channel.write(sendBuffer);
+            }
+            channel.truncate(content.length());
+        } catch (FileNotFoundException e) {
+            throw new IOException("file not exist");
+        } finally {
+            if (lock != null) {
+                try {
+                    lock.release();
+                    lock = null;
+                } catch (IOException e) {
+                    LOGGER.warn("close wrong", e);
+                }
+            }
+            if (channel != null) {
+                try {
+                    channel.close();
+                    channel = null;
+                } catch (IOException e) {
+                    LOGGER.warn("close wrong", e);
+                }
+            }
+            if (raf != null) {
+                try {
+                    raf.close();
+                    raf = null;
+                } catch (IOException e) {
+                    LOGGER.warn("close wrong", e);
+                }
+            }
+
+        }
+        return true;
+    }
+```
+
+继续学习 checkConfigInfo的代码，这个也是关键。前面还记得有一个每10毫秒执行的一次方法嘛？ 执行的方法体就是下面的一段代码
+```
+ public void checkConfigInfo() {
+        // 分任务
+        int listenerSize = cacheMap.get().size();
+        // 向上取整为批数
+        int longingTaskCount = (int)Math.ceil(listenerSize / ParamUtil.getPerTaskConfigSize());
+        if (longingTaskCount > currentLongingTaskCount) {
+            for (int i = (int)currentLongingTaskCount; i < longingTaskCount; i++) {
+                // 要判断任务是否在执行 这块需要好好想想。 任务列表现在是无序的。变化过程可能有问题
+                executorService.execute(new LongPollingRunnable(i));
+            }
+            currentLongingTaskCount = longingTaskCount;
+        }
+    }
+```
+先来看看这个方法设及到几个类变量：
+1. AtomicReference<Map<String, CacheData>> cacheMap = new AtomicReference<Map<String, CacheData>>(new HashMap<String, CacheData>());
+2. private double currentLongingTaskCount = 0;通过全局搜索发现currentLongingTaskCount 仅仅在这个方法中出现过，而他的值又是被 cacheMap影响的。cacheMap则出现了很多次。
+3. 还有一个点就是这个方法有一个if条件，如果不满足的化是会被截断的。并不是我最开始想的没10毫秒请求一次server获取配置的更新信息。
+
