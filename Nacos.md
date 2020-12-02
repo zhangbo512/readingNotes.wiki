@@ -355,5 +355,49 @@ public String getServerConfig(String dataId, String group, String tenant, long r
 先来看看这个方法设及到几个类变量：
 1. AtomicReference<Map<String, CacheData>> cacheMap = new AtomicReference<Map<String, CacheData>>(new HashMap<String, CacheData>());
 2. private double currentLongingTaskCount = 0;通过全局搜索发现currentLongingTaskCount 仅仅在这个方法中出现过，而他的值又是被 cacheMap影响的。cacheMap则出现了很多次。
-3. 还有一个点就是这个方法有一个if条件，如果不满足的化是会被截断的。并不是我最开始想的没10毫秒请求一次server获取配置的更新信息。
+3. 还有一个点：就是这个方法有一个if条件，如果不满足的化是会被截断的。并不是我最开始想的没10毫秒请求一次server获取配置的更新信息。
+通过上面的分析，我们可以发现cacheMap将会是一个重要的入口，通过跟踪代码的调用链我们会发现如下一段代码，方法名：CacheData addCacheDataIfAbsent(String dataId, String group)。然后继续追踪可以知道，这个方法的出发入口是 configService.addListener(dataId, group, new Listener())
+
+```
+ public CacheData addCacheDataIfAbsent(String dataId, String group) {
+        CacheData cache = getCache(dataId, group);
+        if (null != cache) {
+            return cache;
+        }
+
+        String key = GroupKey.getKey(dataId, group);
+        cache = new CacheData(configFilterChainManager, agent.getName(), dataId, group);
+
+        synchronized (cacheMap) {
+            CacheData cacheFromMap = getCache(dataId, group);
+            // multiple listeners on the same dataid+group and race condition,so double check again
+            //other listener thread beat me to set to cacheMap
+            if (null != cacheFromMap) {
+                cache = cacheFromMap;
+                //reset so that server not hang this check
+                cache.setInitializing(true);
+            } else {
+                int taskId = cacheMap.get().size() / (int)ParamUtil.getPerTaskConfigSize();
+                cache.setTaskId(taskId);
+            }
+
+            Map<String, CacheData> copy = new HashMap<String, CacheData>(cacheMap.get());
+            copy.put(key, cache);
+            cacheMap.set(copy);
+        }
+
+        LOGGER.info("[{}] [subscribe] {}", agent.getName(), key);
+
+        MetricsMonitor.getListenConfigCountMonitor().set(cacheMap.get().size());
+
+        return cache;
+    }
+```
+* 先从缓存获取，如果存在直接返回。
+* 初始化一个CacheData cache。
+* 进入加锁模块，这里会进行二次缓存检测。之所以要二次检测的原因是因为缓存是一个共享变量存在多线程操作。
+* 如果缓存不为空，则将缓存的值赋值给cache，某则直接初始化一个 Map<String, CacheData> copy，设置key为datatId\group\tenant,值为前面初始化的CacheData。这里有一个疑惑就是CacheData cache只是单纯的new,根据其构造函数发现是有可能存在content内容为空的情况的。
+* 将cachaData存入 cacheMap
+
+
 
