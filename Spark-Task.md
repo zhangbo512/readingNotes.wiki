@@ -210,9 +210,38 @@ override def runTask(context: TaskContext): MapStatus = {
  */
 private[spark] class ShuffleWriteProcessor 
 ```
-注：executors use it in each ShuffleMapTask
-
-
+注：executors use it in each ShuffleMapTask <br>
+然后看看ShuffleWriteProcessor的Writer方法
+```
+/**
+   * The write process for particular partition, it controls the life circle of [[ShuffleWriter]]
+   * get from [[ShuffleManager]] and triggers rdd compute, finally return the [[MapStatus]] for
+   * this task.
+   */
+  def write(
+      rdd: RDD[_],
+      dep: ShuffleDependency[_, _, _],
+      mapId: Long,
+      context: TaskContext,
+      partition: Partition): MapStatus = {
+    var writer: ShuffleWriter[Any, Any] = null
+    try {
+      /** 1、获取ShuffleManager  */
+      val manager = SparkEnv.get.shuffleManager
+      /** 2、获取ShuffleWriter */
+      writer = manager.getWriter[Any, Any](
+        dep.shuffleHandle,
+        mapId,
+        context,
+        createMetricsReporter(context))
+      /** 3、调用ShuffleWriter的write方法 */
+      writer.write(
+        rdd.iterator(partition, context).asInstanceOf[Iterator[_ <: Product2[Any, Any]]])
+      writer.stop(success = true).get
+    } catch {
+  }
+```
+在这个方法中又引入了一个重要的类：SortShuffleManager。就是通过它获取Map端的writer和Reduce端reader
 
 
 
