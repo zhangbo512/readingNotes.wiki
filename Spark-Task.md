@@ -241,7 +241,52 @@ private[spark] class ShuffleWriteProcessor
     } catch {
   }
 ```
-在这个方法中又引入了一个重要的类：SortShuffleManager。就是通过它获取Map端的writer和Reduce端reader
+在这个方法中又引入了一个重要的类：SortShuffleManager。就是通过它获取Map端的writer和Reduce端reader<br>
+在获取SortShuffleManage后紧接着调用了一个getWriter的方法，获取一个Map端的Writer[ShuffleWriter]，作用便是将Rdd写入内存或者溢出到磁盘上面。ShuffleWriter依然是一个抽象类，有一个核心方法 write,方法定义如下：`def write(records: Iterator[Product2[K, V]]): Unit`。具体实现由子类完成，总共有三个实现类，分别如下：
+* BypassMergeSortShuffleWriter
+* SortShuffleWriter
+* UnsafeShuffleWriter
+在具体讨论ShuffleWriter之前我们先来看看SortShuffleManage这个类，就先从 registerShuffle 这个方法说起，这个方法将会决定着Task的Map端到底该使用哪一个ShufflwWriter的实现类，接下来就来具体看看他的代码：
+```
+  /**
+   * Obtains a [[ShuffleHandle]] to pass to tasks.
+   */
+  override def registerShuffle[K, V, C](
+      shuffleId: Int,
+      dependency: ShuffleDependency[K, V, C]): ShuffleHandle = {
+    if (SortShuffleWriter.shouldBypassMergeSort(conf, dependency)) {
+      // If there are fewer than spark.shuffle.sort.bypassMergeThreshold partitions and we don't
+      // need map-side aggregation, then write numPartitions files directly and just concatenate
+      // them at the end. This avoids doing serialization and deserialization twice to merge
+      // together the spilled files, which would happen with the normal code path. The downside is
+      // having multiple files open at a time and thus more memory allocated to buffers.
+      /** 如果分区数量少于spark.shuffle.sort.bypassMergeThreshold并且我们不需要MAP端聚合，则直接编写numPartitions文件，
+       * 最后将它们连接起来。 这样可以避免执行两次序列化和反序列化以将溢出的文件合并在一起，而正常的代码路径会发生这种情况。
+       * 缺点是一次打开多个文件，因此分配给缓冲区的内存更多
+       */
+      /** 1、 */
+      new BypassMergeSortShuffleHandle[K, V](
+        shuffleId, dependency.asInstanceOf[ShuffleDependency[K, V, V]])
+    } else if (SortShuffleManager.canUseSerializedShuffle(dependency)) {
+      /** 2、 */
+      // Otherwise, try to buffer map outputs in a serialized form, since this is more efficient:
+      new SerializedShuffleHandle[K, V](
+        shuffleId, dependency.asInstanceOf[ShuffleDependency[K, V, V]])
+    } else {
+      /** 3、 */
+      // Otherwise, buffer map outputs in a deserialized form:
+      new BaseShuffleHandle(shuffleId, dependency)
+    }
+  }
+```
+该方法根据不同的条件会返回不同的ShuffleHandle，这个返回结果将会在后面决定着使用什么样的ShuffleWriter.下面就来对这三种情况做说明，犹如注释所示，我们称其位条件1 2 3.
+* 条件1：如果依赖的RDD不存在map端的combine,并且依赖的RDD的分区数量小于等于spark.shuffle.sort.bypassMergeThreshold 的属性值(默认为200)，则返回BypassMergeSortShuffleHandle
+* 条件2：依赖RDD支持重定位的序列化、map端不需要聚合、分区数小于16777216则返回SerializedShuffleHandle。
+* 条件3：条件1和条件2都不满足的情况下返回 BaseShuffleHandle
+
+
+
+
 
 
 
