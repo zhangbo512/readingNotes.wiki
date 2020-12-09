@@ -284,10 +284,50 @@ private[spark] class ShuffleWriteProcessor
 * 条件2：依赖RDD支持重定位的序列化、map端不需要聚合、分区数小于16777216则返回SerializedShuffleHandle。
 * 条件3：条件1和条件2都不满足的情况下返回 BaseShuffleHandle
 
-
-
-
-
+## 获取ShuffleWriter的逻辑
+```
+ /** Get a writer for a given partition. Called on executors by map tasks. */
+  override def getWriter[K, V](
+      /** 依赖于上面的registerShuffle */
+      handle: ShuffleHandle,
+      mapId: Long,
+      context: TaskContext,
+      metrics: ShuffleWriteMetricsReporter): ShuffleWriter[K, V] = {
+    val mapTaskIds = taskIdMapsForShuffle.computeIfAbsent(
+      handle.shuffleId, _ => new OpenHashSet[Long](16))
+    mapTaskIds.synchronized { mapTaskIds.add(context.taskAttemptId()) }
+    val env = SparkEnv.get
+    /** shuffleHandle 在这里做模式匹配 */
+    handle match {
+      case unsafeShuffleHandle: SerializedShuffleHandle[K @unchecked, V @unchecked] =>
+        new UnsafeShuffleWriter(
+          env.blockManager,
+          context.taskMemoryManager(),
+          unsafeShuffleHandle,
+          mapId,
+          context,
+          env.conf,
+          metrics,
+          shuffleExecutorComponents)
+      case bypassMergeSortHandle: BypassMergeSortShuffleHandle[K @unchecked, V @unchecked] =>
+        new BypassMergeSortShuffleWriter(
+          env.blockManager,
+          bypassMergeSortHandle,
+          mapId,
+          env.conf,
+          metrics,
+          shuffleExecutorComponents)
+      case other: BaseShuffleHandle[K @unchecked, V @unchecked, _] =>
+        new SortShuffleWriter(
+          shuffleBlockResolver, other, mapId, context, shuffleExecutorComponents)
+    }
+  }
+```
+上面的代码主题逻辑是根据模式匹配获取Writer:</br>
+* UnsafeShuffleWriter
+* BypassMergeSortShuffleWriter
+* SortShuffleWriter
+以上三个Writer会专门处理不同的逻辑，后面会专门讲解
 
 
 
