@@ -280,9 +280,9 @@ private[spark] class ShuffleWriteProcessor
   }
 ```
 该方法根据不同的条件会返回不同的ShuffleHandle，这个返回结果将会在后面决定着使用什么样的ShuffleWriter.下面就来对这三种情况做说明，犹如注释所示，我们称其位条件1 2 3.
-* 条件1：如果依赖的RDD不存在map端的combine,并且依赖的RDD的分区数量小于等于spark.shuffle.sort.bypassMergeThreshold 的属性值(默认为200)，则返回BypassMergeSortShuffleHandle
-* 条件2：依赖RDD支持重定位的序列化、map端不需要聚合、分区数小于16777216则返回SerializedShuffleHandle。
-* 条件3：条件1和条件2都不满足的情况下返回 BaseShuffleHandle
+* 条件1【BypassMergeSortShuffleHandle】：如果依赖的RDD不存在map端的combine,并且依赖的RDD的分区数量小于等于spark.shuffle.sort.bypassMergeThreshold 的属性值(默认为200)，则返回BypassMergeSortShuffleHandle
+* 条件2【SerializedShuffleHandle】：依赖RDD支持重定位的序列化、map端不需要聚合、分区数小于16777216则返回SerializedShuffleHandle。
+* 条件3【BaseShuffleHandle】：条件1和条件2都不满足的情况下返回 BaseShuffleHandle
 
 ## 获取ShuffleWriter的逻辑
 ```
