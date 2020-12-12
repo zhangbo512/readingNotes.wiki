@@ -42,4 +42,13 @@ private[spark] class SortShuffleWriter[K, V, C](
     mapStatus = MapStatus(blockManager.shuffleServerId, partitionLengths, mapId)
   }
 ```
+上面总共分了六个步骤来完成：<br>
+* 创建ExternalSorter，如果需要做map端的聚合，则需要传入 排序器和aggregator聚合算子
+* 调用ExternalSorter的insert函数，将数据落入缓存  PartitionedAppendOnlyMap[K, C] new PartitionedPairBuffer[K, C]
+* 创建一个map端写入器，负责持久化该map任务的所有分区字节
+* 持久化缓存中的分区字节
+* 提交并记录文件长度
+* 更新map状态器 
+接下来我们将对这些步骤一点点的解读和分析
+
 
