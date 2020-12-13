@@ -78,7 +78,7 @@ class UnsafeShuffleWriter<K, V> extends ShuffleWriter<K, V>
         sorter = null;
         final long[] partitionLengths;
         try {
-            // 4、合并分区小文件
+            // 4、合并小文件
             partitionLengths = mergeSpills(spills);
         } finally {
             for (SpillInfo spill : spills) {
@@ -93,4 +93,5 @@ class UnsafeShuffleWriter<K, V> extends ShuffleWriter<K, V>
 ```
 通过注释我们知道，主要是做了如下几件事：
 * 将内存的数据溢出到磁盘
-* 合并分区小文件
+* 合并小文件
+但是具体溢出逻辑将会在分析ShuffleExternalSorter类时详细分析，接下来我们看看是如何合并小文件的。
