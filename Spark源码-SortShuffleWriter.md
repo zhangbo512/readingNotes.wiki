@@ -49,6 +49,8 @@ private[spark] class SortShuffleWriter[K, V, C](
 * 持久化缓存中的分区字节
 * 提交并记录文件长度
 * 更新map状态器 
-接下来我们将对这些步骤一点点的解读和分析
+之后我们会对上面六个步骤详细介绍
+
+
 
 
