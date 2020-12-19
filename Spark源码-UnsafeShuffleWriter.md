@@ -190,7 +190,73 @@ final class SpillInfo {
 
 
 看了上面只有一个SpillFile时的merge似乎过于简单，下面我们来看看更复杂的,这里省略一些细节，根据源码里面的注释我们发现org.apache.spark.shuffle.sort.UnsafeShuffleWriter#mergeSpillsWithTransferTo实现的多文件合并是最优质的，下面我们就来看看该方法的实现：
+```
+ /**
+     * Merges spill files by using NIO's transferTo to concatenate spill partitions' bytes.
+     * This is only safe when the IO compression codec and serializer support concatenation of
+     * serialized streams.
+     *
+     * @param spills    the spills to merge.
+     * @param mapWriter the map output writer to use for output.
+     * @return the partition lengths in the merged file.
+     */
+    private void mergeSpillsWithTransferTo(
+            SpillInfo[] spills,
+            ShuffleMapOutputWriter mapWriter) throws IOException {
+        final int numPartitions = partitioner.numPartitions();
+        // 1、创建文件通道，java的NIO
+        final FileChannel[] spillInputChannels = new FileChannel[spills.length];
+        final long[] spillInputChannelPositions = new long[spills.length];
 
+        boolean threwException = true;
+        try {
+            for (int i = 0; i < spills.length; i++) {
+                //2、初始化文件通道
+                spillInputChannels[i] = new FileInputStream(spills[i].file).getChannel();
+            }
+            // 这里的双层循环非常重要 每个ShuffleMapTask依赖与多个partion，而每个partion又会产生多个SpillFiles
+            for (int partition = 0; partition < numPartitions; partition++) {
+                boolean copyThrewException = true;
+                //3、初始化shufflePartitionWriter
+                ShufflePartitionWriter writer = mapWriter.getPartitionWriter(partition);
+                WritableByteChannelWrapper resolvedChannel = writer.openChannelWrapper()
+                        .orElseGet(() -> new StreamFallbackChannelWrapper(openStreamUnchecked(writer)));
+                try {
+                    // 4、处理依赖分区 partition 所产生的SpillFile
+                    for (int i = 0; i < spills.length; i++) {
+                        long partitionLengthInSpill = spills[i].partitionLengths[partition];
+                        final FileChannel spillInputChannel = spillInputChannels[i];
+                        final long writeStartTime = System.nanoTime();
+                        // 5、实现文件拷贝 java.nio.channels.FileChannel.transferTo
+                        Utils.copyFileStreamNIO(
+                                spillInputChannel,
+                                resolvedChannel.channel(),
+                                spillInputChannelPositions[i],
+                                partitionLengthInSpill);
+                        copyThrewException = false;
+                        spillInputChannelPositions[i] += partitionLengthInSpill;
+                        writeMetrics.incWriteTime(System.nanoTime() - writeStartTime);
+                    }
+                } finally {
+                    Closeables.close(resolvedChannel, copyThrewException);
+                }
+                // 6、监控数据回写
+                long numBytes = writer.getNumBytesWritten();
+                writeMetrics.incBytesWritten(numBytes);
+            }
+            threwException = false;
+        } finally {
+            // To avoid masking exceptions that caused us to prematurely enter the finally block, only
+            // throw exceptions during cleanup if threwException == false.
+            for (int i = 0; i < spills.length; i++) {
+                assert (spillInputChannelPositions[i] == spills[i].file.length());
+                // 7、关闭文件流
+                Closeables.close(spillInputChannels[i], threwException);
+            }
+        }
+    }
+```
+上面代码是针对内存spill产生多个文件时的合并逻辑，正如注释所示需要关注的是那个双层for循环。每一个ShuffleMapTask可能会依赖多个Partition。所以这里的第一个层循环时遍历以来的Partition,第二层循环时遍历的每个Partition所产生的SpillFiles。
 
 
 
