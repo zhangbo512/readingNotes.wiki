@@ -95,3 +95,106 @@ class UnsafeShuffleWriter<K, V> extends ShuffleWriter<K, V>
 * 将内存的数据溢出到磁盘
 * 合并小文件
 但是具体溢出逻辑将会在分析ShuffleExternalSorter类时详细分析，接下来我们看看是如何合并小文件的。
+
+# mergeSpills方法：
+```
+/**
+     * 合并溢出小文件
+     * Merge zero or more spill files together, choosing the fastest merging strategy based on the
+     * number of spills and the IO compression codec.
+     *
+     * @return the partition lengths in the merged file.
+     */
+    private long[] mergeSpills(SpillInfo[] spills) throws IOException {
+        long[] partitionLengths;
+        // 当内存溢出得到的文件个数为0的时候
+        if (spills.length == 0) {
+            final ShuffleMapOutputWriter mapWriter = shuffleExecutorComponents
+                    .createMapOutputWriter(shuffleId, mapId, partitioner.numPartitions());
+            return mapWriter.commitAllPartitions();
+        } else if (spills.length == 1) {
+            // 当内存溢出得到的文件个数为1的时候(作为分析的例子)
+            Optional<SingleSpillShuffleMapOutputWriter> maybeSingleFileWriter =
+                    shuffleExecutorComponents.createSingleFileMapOutputWriter(shuffleId, mapId);
+            if (maybeSingleFileWriter.isPresent()) {
+                // Here, we don't need to perform any metrics updates because the bytes written to this
+                // output file would have already been counted as shuffle bytes written.
+                partitionLengths = spills[0].partitionLengths;
+                // 真正执行该方法的实现类：LocalDiskSingleSpillMapOutputWriter
+                maybeSingleFileWriter.get().transferMapSpillFile(spills[0].file, partitionLengths);
+            } else {
+                partitionLengths = mergeSpillsUsingStandardWriter(spills);
+            }
+        } else {
+            // 当内存溢出得到的文件个数为大于1的时候
+            partitionLengths = mergeSpillsUsingStandardWriter(spills);
+        }
+        return partitionLengths;
+    }
+```
+从上面的方法我们可以看出来针对内存溢出形成的文件数量的不同会有不同的处理逻辑，我们这里简单分析下针对溢出得到文件数量为1的情况。在开始具体分析之前我们先来回顾一下SpillInfo这个一处文件描述类的类结构信息：
+```
+/**
+ * Metadata for a block of data written by {@link ShuffleExternalSorter}.
+ */
+final class SpillInfo {
+  final long[] partitionLengths;
+  final File file;
+  final TempShuffleBlockId blockId;
+
+  SpillInfo(int numPartitions, File file, TempShuffleBlockId blockId) {
+    this.partitionLengths = new long[numPartitions];
+    this.file = file;
+    this.blockId = blockId;
+  }
+}
+```
+这里简单的展示方便后面的进一步分析。以下代码是针对溢出文件只有一个时的代码处理逻辑：
+```
+// 当内存溢出得到的文件个数为1的时候(作为分析的例子)
+            Optional<SingleSpillShuffleMapOutputWriter> maybeSingleFileWriter =
+                    shuffleExecutorComponents.createSingleFileMapOutputWriter(shuffleId, mapId);
+            if (maybeSingleFileWriter.isPresent()) {
+                // Here, we don't need to perform any metrics updates because the bytes written to this
+                // output file would have already been counted as shuffle bytes written.
+                partitionLengths = spills[0].partitionLengths;
+                // 真正执行该方法的实现类：LocalDiskSingleSpillMapOutputWriter
+                maybeSingleFileWriter.get().transferMapSpillFile(spills[0].file, partitionLengths);
+```
+1、创建SingleSpillShuffleMapOutputWriter，通过源码我们发现这只是一个接口，唯一的实现类：LocalDiskSingleSpillMapOutputWriter，并且实现了方法transferMapSpillFile(
+      File mapSpillFile,
+      long[] partitionLengths)
+
+2、通过SpillInfo 获取分区数量
+3、调用LocalDiskSingleSpillMapOutputWriter的transferMapSpillFile方法。<br>
+
+下面来看下transferMapSpillFile的实现：
+```
+ @Override
+  public void transferMapSpillFile(
+      File mapSpillFile,
+      long[] partitionLengths) throws IOException {
+    // The map spill file already has the proper format, and it contains all of the partition data.
+    // So just transfer it directly to the destination without any merging.
+    File outputFile = blockResolver.getDataFile(shuffleId, mapId);
+    File tempFile = Utils.tempFileWith(outputFile);
+    // Move or rename a file to a target file[NIO]
+    Files.move(mapSpillFile.toPath(), tempFile.toPath());
+    blockResolver.writeIndexFileAndCommit(shuffleId, mapId, partitionLengths, tempFile);
+  }
+```
+上面主要有做了三件事：<br>
+* blockResolver.getDataFile(shuffleId, mapId)：根据注释 map端溢出文件已经具有正确的格式，并且包含所有分区数据，因此，无需任何合并即可直接将其转移到目的地
+* Files.move(mapSpillFile.toPath(), tempFile.toPath());NIO的一个文件操作方法，将文件移动或重命名为目标文件
+* 调用blockResolver.writeIndexFileAndCommit(shuffleId, mapId, partitionLengths, tempFile);[这个类暂时不展开]感兴趣的可以去源码org.apache.spark.shuffle.IndexShuffleBlockResolver#writeIndexFileAndCommit找到该方法的解释和具体实现细节
+
+
+看了上面只有一个SpillFile时的merge似乎过于简单，下面我们来看看更复杂的,这里省略一些细节，根据源码里面的注释我们发现org.apache.spark.shuffle.sort.UnsafeShuffleWriter#mergeSpillsWithTransferTo实现的多文件合并是最优质的，下面我们就来看看该方法的实现：
+
+
+
+
+
+
+
+
