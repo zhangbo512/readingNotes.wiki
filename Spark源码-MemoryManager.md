@@ -129,5 +129,32 @@ private[spark] abstract class MemoryManager(
       taskAttemptId: Long,
       memoryMode: MemoryMode): Long
 ```
-
-
+## 4.4释放给定任务的numBytes大小内存
+```
+ /**
+   * Release numBytes of execution memory belonging to the given task.
+   * 释放属于给定任务的numBytes执行内存。
+   */
+  private[memory]
+  def releaseExecutionMemory(
+      numBytes: Long,
+      taskAttemptId: Long,
+      memoryMode: MemoryMode): Unit = synchronized {
+    memoryMode match {
+      case MemoryMode.ON_HEAP => onHeapExecutionMemoryPool.releaseMemory(numBytes, taskAttemptId)
+      case MemoryMode.OFF_HEAP => offHeapExecutionMemoryPool.releaseMemory(numBytes, taskAttemptId)
+    }
+  }
+```
+## 4.5释放给定任务的全部内存
+```
+/**
+   * Release all memory for the given task and mark it as inactive (e.g. when a task ends).
+   * 释放给定任务的所有内存，并将其标记为非活动状态（例如，任务结束时）
+   * @return the number of bytes freed.
+   */
+  private[memory] def releaseAllExecutionMemoryForTask(taskAttemptId: Long): Long = synchronized {
+    onHeapExecutionMemoryPool.releaseAllMemoryForTask(taskAttemptId) +
+      offHeapExecutionMemoryPool.releaseAllMemoryForTask(taskAttemptId)
+  }
+```
