@@ -158,3 +158,4 @@ private[spark] abstract class MemoryManager(
       offHeapExecutionMemoryPool.releaseAllMemoryForTask(taskAttemptId)
   }
 ```
+还有很多其他的方法，这里不再一一展开
