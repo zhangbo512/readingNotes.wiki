@@ -1,4 +1,4 @@
-# 基类MemoryPool
+# 1.基类MemoryPool
 主要的方法：<br>
 * 获取当前内存池的大小
 ```
@@ -48,5 +48,20 @@
   def memoryUsed: Long
 ```
 
-# 内存管理池
+# 2.内存管理池
+## 2.1 类定义
+```
+/**
+ * Performs bookkeeping for managing an adjustable-size pool of memory that is used for storage
+ * (caching).
+ *
+ * @param lock a [[MemoryManager]] instance to synchronize on
+ * @param memoryMode the type of memory tracked by this pool (on- or off-heap)
+ */
+private[memory] class StorageMemoryPool(
+    lock: Object,
+    memoryMode: MemoryMode
+  ) extends MemoryPool(lock) with Logging {
+```
+
 
